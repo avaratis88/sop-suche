@@ -519,14 +519,14 @@ function register(){
   return [...by].map(([k,xs])=>`<section class="reg"><h2>${k}</h2><div class="sl">${xs.map(([t,i,d])=>{const n=Object.keys(ST.marks).filter(m=>m.startsWith(d.file+"#")).reduce((a,m)=>a+ST.marks[m].length,0);
       return `<div class="it"><a data-open="${i}" tabindex="0">${esc(t)}<small>${metaLine(d,false)}${n?`<span>${n} Markierung${n>1?"en":""}</span>`:""}</small></a><label class="rd${isRead(d)?" on":""}"><input type="checkbox" data-rd="${i}"${isRead(d)?" checked":""}>gelesen</label></div>`;}).join("")}</div></section>`).join("");
 }
+const INST=document.querySelector('link[rel=manifest]')?`<h2>1. Zum Home-Bildschirm hinzufügen</h2>
+<p><b>iPhone:</b> Seite in Safari öffnen, Teilen-Symbol tippen, „Zum Home-Bildschirm“ wählen.<br><b>Android:</b> Menü ⋮ tippen, „Zum Startbildschirm hinzufügen“ oder „App installieren“ wählen.</p>`:"";
 const HELP=`<div class="help"><h2>Noch keine SOPs geladen</h2>
 <p>Die SOP-Inhalte stehen nicht im Netz. Du lädst sie einmal auf dieses Gerät, danach funktioniert alles offline.</p>
-<h2>1. Zum Home-Bildschirm hinzufügen</h2>
-<p><b>iPhone:</b> Seite in Safari öffnen, Teilen-Symbol tippen, „Zum Home-Bildschirm“ wählen.<br><b>Android:</b> Menü ⋮ tippen, „Zum Startbildschirm hinzufügen“ oder „App installieren“ wählen.</p>
-<h2>2. SOP-Inhalte laden (einmalig)</h2>
-<ol><li>Die Inhaltsdatei (<b>sop-inhalte.json</b>) in der Dateien-App speichern.</li><li>Oben auf „Inhalte“ tippen, dann <b>SOP-Dateien laden</b> und die Datei wählen.</li></ol>
+${INST}<h2>${INST?2:1}. SOP-Inhalte laden (einmalig)</h2>
+<ol><li>Die Inhaltsdatei (<b>sop-inhalte.json</b>) auf dem Gerät speichern.</li><li>Oben auf „Inhalte“ tippen, dann <b>SOP-Dateien laden</b> und die Datei wählen.</li></ol>
 <p><b>Alternative:</b> Den Inhalt der Datei kopieren und unter „Inhalte“ bei <b>Inhalt als Text einfügen</b> einfügen.</p>
-<h2>3. Neue oder aktualisierte SOPs</h2>
+<h2>${INST?3:2}. Neue oder aktualisierte SOPs</h2>
 <p>Einzelne SOPs als .json oder .txt genauso laden. Gibt es eine SOP schon, gilt automatisch die Fassung mit dem neuesten Stand.</p></div>`;
 function render(){
   const q=$("#q").value.trim(), f=$("#f").value; try{history.replaceState(null,"",q?"#"+encodeURIComponent(q):location.pathname+location.search);}catch(e){}
@@ -684,7 +684,7 @@ $("#out").addEventListener("click",e=>{
 try{if(location.hash) $("#q").value=decodeURIComponent(location.hash.slice(1));}catch(e){}
 render();
 
-/* Offline wie die Telefonliste: Service Worker nur auf einem Webserver (GitHub Pages), Update beim nächsten Öffnen */
+/* Installierbare Version (GitHub Pages): Service Worker nur, wenn die Seite ein Manifest hat; Update beim nächsten Öffnen */
 try{ if(/^https?:$/.test(location.protocol)&&"serviceWorker" in navigator&&document.querySelector('link[rel=manifest]')){ const sw=navigator.serviceWorker, had=!!sw.controller; let rl=false;
   sw.addEventListener("controllerchange",()=>{ if(!had||rl) return; rl=true; location.reload(); });
   sw.register("sw.js",{updateViaCache:"none"}).then(r=>{ r.update(); document.addEventListener("visibilitychange",()=>{ if(!document.hidden) r.update(); }); }).catch(()=>{}); } }catch(e){}
