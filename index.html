@@ -306,7 +306,7 @@ const toks = s => { const o=[]; for(const w of (norm(s).match(/[a-z0-9]+(?:-[a-z
    1) Sammel-JSON  {docs:[...]}  (Export „Alle Inhalte sichern“, build.py)
    2) SOP-JSON intern {title, file, meta, chunks:[...]}  (Ordner daten/)
    3) SOP-JSON einfach {titel, stand, gueltig, karten:[{titel, felder:{...}}]}
-   4) SOP-TXT  (# Titel, Stand:, ## Karte, ### Abschnitt, Feld: Wert, - Punkt)
+   4) SOP-TXT  (# Titel, Stand:, ## Karte, ### Abschnitt, #### Variante, Feld: Wert, **Feld:** Wert, - Punkt); mehrere SOPs in einer Datei möglich
    ====================================================================== */
 const txt = v => v==null ? "" : String(v);
 function itemList(v){ // String, Array, verschachtelte Arrays (= Unterpunkte)
@@ -337,7 +337,7 @@ function simpleCard(k, doc){
 }
 function fromSimple(o, fname){
   const doc={title:txt(o.titel||o.title)||stemName(fname), file:txt(o.datei||o.file)||fname,
-    meta:{datum:txt(o.stand||""), gueltig:txt(o.gueltig||o["gültig"]||o.gueltig_bis||""), revision:txt(o.revision||""), hinweis:txt(o.hinweis||"")}, _bereich:txt(o.bereich||"")};
+    meta:{datum:txt(o.stand||""), gueltig:txt(o.gueltig||o["gültig"]||o.gueltig_bis||""), revision:txt(o.revision||""), hinweis:txt(o.hinweis||""), leitlinie:/^(true|ja)$/i.test(txt(o.leitlinie))}, _bereich:txt(o.bereich||"")};
   let K=o.karten; if(!K) K=[o];
   doc.chunks=K.map(k=>simpleCard(k,doc)); delete doc._bereich;
   for(const k in doc.meta) if(!doc.meta[k]) delete doc.meta[k];
@@ -346,42 +346,54 @@ function fromSimple(o, fname){
 const stemName = f => txt(f).replace(/^.*[\\/]/,"").replace(/\.(json|txt|md)$/i,"").replace(/_+/g," ").trim();
 
 /* TXT-Format, Zeile für Zeile */
-const TKEYS={"bereich":"bereich","fach":"bereich","stand":"stand","datum":"stand","gueltig":"gueltig","gueltig bis":"gueltig","revision":"revision","hinweis":"hinweis"};
+const TKEYS={"bereich":"bereich","fach":"bereich","stand":"stand","datum":"stand","gueltig":"gueltig","gueltig bis":"gueltig","revision":"revision","hinweis":"hinweis","title":"_x","leitlinie":"leitlinie"};
 function parseTxt(raw, fname){
   const L=raw.replace(/^\uFEFF/,"").split(/\r?\n/);
-  const o={titel:"",karten:[]}; let card=null, sec=null, field=null, head=true;
+  const o={titel:"",karten:[]}; let card=null, sec=null, vari=null, field=null, head=true;
   const target=()=>{ if(!card){ card={titel:"",_f:[],_raw:[],abschnitte:null}; o.karten.push(card);} return sec||card; };
-  const newField=(lab)=>{ const t=target(); field=[lab,[]]; t._f.push(field); return field; };
+  const newField=(lab)=>{ const t=vari||target(); field=[lab,[]]; t._f.push(field); return field; };
   for(const line0 of L){
     const line=line0.replace(/\s+$/,""), tl=line.trim();
     if(card&&!/^##\s/.test(line)) card._raw.push(line0);
     let m;
     if((m=line.match(/^#\s+(.+)/))&&!o.titel&&!card){ o.titel=m[1].trim(); continue; }
-    if((m=line.match(/^##\s+(.+)/))&&!/^###/.test(line)){ head=false; card={titel:m[1].trim(),_f:[],_raw:[],abschnitte:null}; o.karten.push(card); sec=null; field=null; continue; }
-    if((m=line.match(/^###\s+(.+)/))){ head=false; const c=card||target(); c.abschnitte=c.abschnitte||[]; if(!c.abschnitte.length&&c._f.length){ c.abschnitte.push({titel:"",_f:c._f}); c._f=[]; } sec={titel:m[1].trim(),_f:[]}; c.abschnitte.push(sec); field=null; continue; }
+    if((m=line.match(/^##\s+(.+)/))&&!/^###/.test(line)){ head=false; card={titel:m[1].trim(),_f:[],_raw:[],abschnitte:null}; o.karten.push(card); sec=null; vari=null; field=null; continue; }
+    if((m=line.match(/^###\s+(.+)/))){ head=false; const c=card||target(); c.abschnitte=c.abschnitte||[]; if(!c.abschnitte.length&&(c._f.length||c._v)){ c.abschnitte.push({titel:"",_f:c._f,_v:c._v}); c._f=[]; c._v=null; } sec={titel:m[1].trim(),_f:[]}; c.abschnitte.push(sec); vari=null; field=null; continue; }
+    if((m=line.match(/^####\s+(.+)/))){ head=false; const t=target(); vari={name:m[1].trim(),_f:[]}; (t._v=t._v||[]).push(vari); field=null; continue; }
     if(!tl){ field=null; continue; }
     if(head&&(m=tl.match(/^([A-Za-zÄÖÜäöüß ]{3,14}):\s*(.*)$/))&&TKEYS[norm(m[1]).trim()]){ o[TKEYS[norm(m[1]).trim()]]=m[2].trim(); continue; }
     head=false;
-    if((m=tl.match(/^(Badges|Kennzeichen):\s*(.+)$/i))){ const t=target(); t.badges=(t.badges||[]).concat(m[2].split(/\s*[,;]\s*/).filter(Boolean)); continue; }
+    if((m=tl.match(/^(Badges|Kennzeichen):\s*(.+)$/i))){ const t=target(); t.badges=(t.badges||[]).concat(m[2].replace(/(\d),(?=\d)/g,"$1\x03").split(/\s*[,;]\s*/).map(x=>x.replace(/\x03/g,",")).filter(Boolean)); continue; }
+    if((m=tl.match(/^Bereich:\s*(.+)$/i))&&card&&!sec&&!vari&&!card._f.length&&!card.bereich){ card.bereich=m[1]; continue; }
+    if((m=tl.match(/^\*\*(.+?):\*\*\s*(.*)$/))){ newField(m[1].trim()); if(m[2]) field[1].push(m[2]); continue; }
+    if((m=tl.match(/^[-•*]\s+\*\*([^*]+)\*\*$/))){ (field||newField(""))[1].push("\x01"+m[1].trim()+"\x02"); continue; }
     if((m=tl.match(/^Seite:\s*(.+)$/i))&&card){ card.seite=m[1]; continue; }
     if((m=line.match(/^(\s+|\t)[-•*]\s+(.+)/))){ (field||newField(""))[1].push("\t"+m[2].trim()); continue; }
+    if(field&&/^\t/.test(line)){ field[1].push("\t"+tl); continue; }
     if((m=tl.match(/^[-•*]\s+(.+)/))){ (field||newField(""))[1].push(m[1].trim()); continue; }
     if((m=tl.match(/^([^:\-•*][^:]{0,40}):$/))){ newField(m[1].trim()); continue; }
     if((m=tl.match(/^([^:\-•*\d][^:]{0,40}):\s+(\S.*)$/))&&!/[.!?]$/.test(m[1])){ newField(m[1].trim())[1].push(m[2].trim()); continue; }
     (field||newField(""))[1].push(tl);
   }
   if(!o.titel) o.titel=stemName(fname);
-  o.karten=o.karten.filter(c=>c._f.length||(c.abschnitte&&c.abschnitte.length)).map(c=>{
-    const k={titel:c.titel||o.titel, badges:c.badges, seite:c.seite, felder:c._f, text:c._raw.join("\n").trim()};
-    if(c.abschnitte) k.abschnitte=c.abschnitte.map(a=>({titel:a.titel,badges:a.badges,felder:a._f}));
+  o.karten=o.karten.filter(c=>c._f.length||c._v||(c.abschnitte&&c.abschnitte.length)).map(c=>{
+    const V=v=>(v||[]).map(x=>({name:x.name,felder:x._f}));
+    const k={titel:c.titel||o.titel, bereich:c.bereich, badges:c.badges, seite:c.seite, felder:c._f, varianten:V(c._v), text:c._raw.join("\n").replace(/^####\s+/gm,"").replace(/\*\*/g,"").trim()};
+    if(c.abschnitte) k.abschnitte=c.abschnitte.map(a=>({titel:a.titel,badges:a.badges,felder:a._f,varianten:V(a._v)}));
     return k; });
   return fromSimple(o, fname);
 }
 
+/* Sammel-TXT: jede Zeile mit genau einem "# " beginnt eine neue SOP (Text davor gehört zur ersten) */
+function splitTxt(raw){
+  const parts=raw.replace(/^\uFEFF/,"").split(/^(?=# +\S)/m);
+  if(parts.length>1&&!/^# /.test(parts[0])) parts.splice(0,2,parts[0]+parts[1]);
+  return parts;
+}
 /* Beliebige Datei -> Liste von SOP-Dokumenten */
 function docsFromFile(name, text){
   const isJson=/\.json$/i.test(name)||/^\s*[\[{]/.test(text);
-  if(!isJson) return [parseTxt(text,name)];
+  if(!isJson) return splitTxt(text).map((t,i,a)=>parseTxt(t, a.length>1?txt((t.match(/^# (.+)/m)||[])[1]).trim()+".txt":name));
   const o=JSON.parse(text);
   if(o&&!Array.isArray(o)&&(o.read||o.marks)&&!o.docs&&!o.chunks&&!o.karten) return {stand:o};
   const arr=Array.isArray(o)?o:(o.docs||[o]);
